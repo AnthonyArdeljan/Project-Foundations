@@ -1,0 +1,175 @@
+```{r}
+# Install once if needed:
+# install.packages("tidyverse")
+install.packages("tidyverse")
+library(tidyverse)
+
+# 1. Import the CSV
+cities_raw <- read_csv(
+  "50_city_quality_of_life_illustrative_dataset(3).csv",
+  na = c("", "NA", "N/A")
+)
+
+# 2. Clean the data
+cities <- cities_raw %>%
+  rename_with(str_trim) %>%
+  mutate(City = str_squish(City)) %>%
+  filter(!is.na(City), City != "") %>%
+  distinct(City, .keep_all = TRUE) %>%
+  mutate(across(
+    -City,
+    ~ readr::parse_number(as.character(.x))
+  ))
+
+# Check for missing values
+colSums(is.na(cities))
+
+# Metric columns used in the composite score
+metric_cols <- c(
+  "Cost_of_Living_Index",
+  "Median_Monthly_Rent_USD",
+  "Unemployment_Rate_pct",
+  "Poverty_Rate_pct",
+  "Violent_Crime_per_100k",
+  "Property_Crime_per_100k",
+  "PM2_5_ug_m3",
+  "Average_Commute_Min",
+  "Homelessness_per_10k",
+  "Food_Insecurity_Rate_pct"
+)
+
+# Replace missing metric values with each column's median
+cities <- cities %>%
+  mutate(across(
+    all_of(metric_cols),
+    ~ if_else(
+      is.na(.x),
+      median(.x, na.rm = TRUE),
+      .x
+    )
+  ))
+
+# Review the cleaned data
+glimpse(cities)
+summary(cities)
+
+# 3. Calculate percentile scores and composite hardship score
+# Higher values are treated as greater hardship.
+cities <- cities %>%
+  mutate(across(
+    all_of(metric_cols),
+    ~ percent_rank(.x),
+    .names = "pct_{.col}"
+  )) %>%
+  rowwise() %>%
+  mutate(
+    Composite_Hardship_Score_0_100 =
+      sum(c_across(starts_with("pct_"))) * 10
+  ) %>%
+  ungroup() %>%
+  arrange(desc(Composite_Hardship_Score_0_100)) %>%
+  mutate(Composite_Rank_Worst_1_to_50 = row_number()) %>%
+  select(-starts_with("pct_"))
+
+# Display the 10 highest composite scores
+top10_composite <- cities %>%
+  slice_max(Composite_Hardship_Score_0_100, n = 10)
+
+print(top10_composite)
+
+# Save cleaned data
+write_csv(cities, "cleaned_city_quality_of_life.csv")
+
+
+# 4. Graph: Top 10 cities by cost of living
+cost_top10 <- cities %>%
+  slice_max(Cost_of_Living_Index, n = 10) %>%
+  mutate(City = fct_reorder(City, Cost_of_Living_Index))
+
+cost_plot <- ggplot(
+  cost_top10,
+  aes(x = City, y = Cost_of_Living_Index)
+) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Top 10 Cities by Cost of Living",
+    subtitle = "Illustrative/simulated dataset",
+    x = "City",
+    y = "Cost of Living Index"
+  ) +
+  theme_minimal()
+
+print(cost_plot)
+
+ggsave(
+  "top10_cost_of_living.png",
+  cost_plot,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+
+
+# 5. Graph: Top 10 cities by violent crime
+crime_top10 <- cities %>%
+  slice_max(Violent_Crime_per_100k, n = 10) %>%
+  mutate(City = fct_reorder(City, Violent_Crime_per_100k))
+
+crime_plot <- ggplot(
+  crime_top10,
+  aes(x = City, y = Violent_Crime_per_100k)
+) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Top 10 Cities by Violent Crime Rate",
+    subtitle = "Illustrative/simulated dataset",
+    x = "City",
+    y = "Violent crimes per 100,000 residents"
+  ) +
+  theme_minimal()
+
+print(crime_plot)
+
+ggsave(
+  "top10_violent_crime.png",
+  crime_plot,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+
+
+# 6. Graph: Top 10 cities by composite hardship score
+composite_top10 <- cities %>%
+  slice_max(Composite_Hardship_Score_0_100, n = 10) %>%
+  mutate(
+    City = fct_reorder(City, Composite_Hardship_Score_0_100)
+  )
+
+composite_plot <- ggplot(
+  composite_top10,
+  aes(x = City, y = Composite_Hardship_Score_0_100)
+) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Top 10 Cities by Composite Hardship Score",
+    subtitle = "Higher score indicates greater combined hardship",
+    x = "City",
+    y = "Composite score"
+  ) +
+  theme_minimal()
+
+print(composite_plot)
+
+ggsave(
+  "top10_composite_hardship.png",
+  composite_plot,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+```
+
